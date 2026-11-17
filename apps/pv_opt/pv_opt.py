@@ -1952,6 +1952,13 @@ class PVOpt(hass.Hass):
 
         self.log("")
 
+        # Drop events that have already finished
+        now = pd.Timestamp.now(tz="UTC")
+        self.free_electricity_events = {
+            k: v for k, v in self.free_electricity_events.items()
+            if pd.Timestamp(v["end"], tz="UTC") > now
+        }
+
         if len(self.free_electricity_events) > 0:
             self.log("  The following upcoming Octopus Free Electricity Events are being applied:")
             for id in self.free_electricity_events:
