@@ -4450,8 +4450,8 @@ class PVOpt(hass.Hass):
                 entity_id = self.config["id_consumption_today"]
 
             for entity_id in entity_ids:
-                power = self.hass2df(entity_id=entity_id, days=history_days)
                 self.log(f"Getting consumption in W from: {entity_id} ")
+                power = self.hass2df(entity_id=entity_id, days=history_days, log=True)
                 power = self.riemann_avg(power)
                 if df is None:
                     df = power
@@ -4463,7 +4463,7 @@ class PVOpt(hass.Hass):
                 df = self._get_hass_power_from_daily_kwh(
                     entity_id,
                     days=history_days,
-                    log=self.debug,
+                    log=True,
                 )
 
                 if self.debug and "P" in self.debug_cat:
