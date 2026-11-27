@@ -4425,6 +4425,11 @@ class PVOpt(hass.Hass):
             else:
                 days = int(self.get_config("consumption_history_days"))
 
+            # Fetch one extra day, as the first 30 minute slot(s) of any history request are lost in processing.
+            # The data is trimmed back to "days" once loaded.
+
+            history_days = days + 1
+
             df = None
 
             entity_ids = []
@@ -4445,7 +4450,7 @@ class PVOpt(hass.Hass):
                 entity_id = self.config["id_consumption_today"]
 
             for entity_id in entity_ids:
-                power = self.hass2df(entity_id=entity_id, days=days)
+                power = self.hass2df(entity_id=entity_id, days=history_days)
                 self.log(f"Getting consumption in W from: {entity_id} ")
                 power = self.riemann_avg(power)
                 if df is None:
@@ -4457,7 +4462,7 @@ class PVOpt(hass.Hass):
                 self.log(f"Getting consumption in kWh from: {entity_id} ")
                 df = self._get_hass_power_from_daily_kwh(
                     entity_id,
-                    days=days,
+                    days=history_days,
                     log=self.debug,
                 )
 
@@ -4468,6 +4473,9 @@ class PVOpt(hass.Hass):
             if df is None:
                 self.status("ERROR: No consumption history.")
                 return
+
+            # Trim back to exactly "days" of history, starting on a 30 minute boundary
+            df = df.loc[time_now.floor("30min") - pd.Timedelta(days=days) :]
 
             if len(df) > 0:
                 actual_days = int(
