@@ -58,6 +58,8 @@ DEBUG_CATEGORIES = "STPQCDAWOXFVIELZ"
 
 DATE_TIME_FORMAT_LONG = "%Y-%m-%d %H:%M:%S%z"
 DATE_TIME_FORMAT_SHORT = "%d-%b %H:%M %Z"
+MAX_SENSOR_POWER_KW = 30  # A kWh sensor recovering from a drop faster than this is treated as a dropout
+
 TIME_FORMAT = "%H:%M"
 
 REDACT_REGEX = [
