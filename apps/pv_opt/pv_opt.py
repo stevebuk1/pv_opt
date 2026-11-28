@@ -21,7 +21,7 @@ import pandas as pd
 import pvpy as pv
 from numpy import nan
 
-VERSION = "5.1.12"
+VERSION = "5.1.13"
 
 UNITS = {
     "current": "A",
