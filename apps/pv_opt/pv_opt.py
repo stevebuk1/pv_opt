@@ -4367,6 +4367,36 @@ class PVOpt(hass.Hass):
             self.log("")
             return
 
+    def _remove_kwh_dropouts(self, df, entity_id):
+        # A dropout is where a kWh sensor falls, then returns to its previous level faster than is physically possible.
+        # The low readings are removed, otherwise the recovery is counted as consumption.
+        values = df.to_numpy()
+        keep = np.ones(len(values), dtype=bool)
+
+        for i in np.flatnonzero(np.diff(values) < 0) + 1:
+            if not keep[i]:
+                continue
+
+            recovered = np.flatnonzero(values[i + 1 :] >= values[i - 1] - 0.001)
+            if len(recovered) == 0:
+                continue
+
+            j = i + 1 + recovered[0]
+            hours = (df.index[j] - df.index[i]).total_seconds() / 3600
+
+            if values[j] - values[i] > MAX_SENSOR_POWER_KW * hours:
+                keep[i:j] = False
+                self.log(
+                    f"Dropout removed from {entity_id} at {df.index[i].strftime(DATE_TIME_FORMAT_SHORT)}: {values[i - 1]:0.1f} -> {values[i]:0.1f} -> {values[j]:0.1f} kWh",
+                    level="WARNING",
+                )
+
+        return df[keep]
+
+
+
+
+
     def _get_hass_power_from_daily_kwh(self, entity_id, start=None, end=None, days=None, log=False):
         if days is None:
             days = (pd.Timestamp.now(tz="UTC") - start).days + 1
@@ -4388,6 +4418,7 @@ class PVOpt(hass.Hass):
                 self.log(f"\n{df.to_string()}")
 
             df.index = pd.to_datetime(df.index)
+            df = self._remove_kwh_dropouts(df, entity_id)          # reomve any zero dropouts 
             x = df.diff().clip(0).fillna(0).cumsum() + df.iloc[0]  # remove any negative values from series
             x.index = x.index.round("1s")  # round to nearest second
             x = x[~x.index.duplicated()]  # remove any duplicates
