@@ -455,7 +455,7 @@ These are the main parameters that will control how PV Opt runs:
 | Allow Cyclic             | `on`/`off` | `switch.pvopt_allow_cyclic`               |   On    | Controls whether the app will allow cycles of alternating charge/discharge                                                                                                                                                   |
 | Use Solar                | `on`/`off` | `switch.pvopt_use_solar`                  |   On    | Controls whether the app will use the Solcast solar forecast. If set to Off no solar will be used but battery charging can still be optimised for a time-of use tariff.                                                      |
 | Solcast Confidence Level |  `number`  | `number.pvopt_solcast_confidence_level`   | Solcast | Selects which the Confidence Level for the Solcast forecast. Levels between 10% and 50% are weighted from the Solcast 10% and 50% forecasts. Levels between 50% and 90% are weighted from the Solcast 50% and 10% forecasts. |
-| Optimser Frequency       |  minutes   | N/A (only in config.yaml as optimiser_interval_minutes) |   10    | Frequency of Optimiser calculation. Min 5, max 30 in multiples of 5. This is setable only in config.yaml. If there is a need to change the freqeuncy, change it there. AppDaemon should automtically restart. If using the App, manually restart it.            |
+| Optimser Frequency       |  minutes   | `number.pvopt_optimise_frequency_minutes` |   10    | Frequency of Optimiser calculation.           |
 
 <h3>Consumption Parameters</h3>
 These parameters will define how PV Opt estimates daily consumption:

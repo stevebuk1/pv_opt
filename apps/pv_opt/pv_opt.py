@@ -162,7 +162,16 @@ DEFAULT_CONFIG = {
     "use_solar": {"default": True, "domain": "switch"},
     "ev_part_of_house_load": {"default": True, "domain": "switch"},
     "prevent_discharge": {"default": False, "domain": "switch"},
-    "optimiser_interval_minutes": {"default": 10},
+    "optimise_frequency_minutes": {
+        "default": 10,
+        "attributes": {
+            "min": 5,
+            "max": 30,
+            "step": 5,
+            "mode": "slider",
+        },
+        "domain": "number",
+    },
     "test_start": {"default": "00:00", "domain": "text", "min": 5, "max": 5},
     "test_end": {"default": "00:00", "domain": "text", "min": 5, "max": 5},
     "test_power": {
@@ -630,6 +639,8 @@ class PVOpt(hass.Hass):
             self._list_entities()
 
         self.timer_handle_optimiser = None
+        self._opt_schedule_token = 0
+        self._current_opt_freq = None
         self.timer_handle_compare = None
         self.handles = {}
         self.mqtt_handles = {}
@@ -1469,35 +1480,23 @@ class PVOpt(hass.Hass):
             return default
 
     def _setup_schedule(self):
-        # Validate the YAML-only interval: 5-30 minutes in steps of 5. Correct and warn if not.
-        # The corrected value is stored back so every get_config() caller agrees with the timer.
-        default = self.get_default_config("optimiser_interval_minutes")
-        raw = self.get_config("optimiser_interval_minutes", default)
-        try:
-            value = float(raw)
-        except (TypeError, ValueError):
-            value = float(default)
-            self.log(
-                f"optimiser_interval_minutes '{raw}' is not a number. Using default of {default} minutes.",
-                level="WARNING",
-            )
-        interval = int(min(30, max(5, 5 * round(value / 5))))
-        if interval != value:
-            self.log(
-                f"optimiser_interval_minutes of {raw} is outside the allowed range/step "
-                f"(5-30 minutes in steps of 5). Using {interval} minutes.",
-                level="WARNING",
-            )
-        self.config["optimiser_interval_minutes"] = interval
+        freq = self.get_config("optimise_frequency_minutes")
 
-        start_opt = pd.Timestamp.now().ceil(f"{interval}min").to_pydatetime()
+        # Generation token: cancel_timer() is best-effort (a no-op in the add-on runtime), so a
+        # superseded run_every timer can keep firing. Each timer carries the token it was created
+        # with, and optimise_time() ignores any timer whose token is no longer current.
+        self._opt_schedule_token += 1
+        self._current_opt_freq = freq
+
+        start_opt = pd.Timestamp.now().ceil(f"{freq}min").to_pydatetime()
         self.timer_handle_optimiser = self.run_every(
             self.optimise_time,
             start=start_opt,
-            interval=interval * 60,
+            interval=freq * 60,
+            token=self._opt_schedule_token,
         )
         self.log(
-            f"Optimiser will run every {interval} minutes from {start_opt.strftime('%H:%M %Z')} or on {EVENT_TRIGGER} Event"
+            f"Optimiser will run every {freq} minutes from {start_opt.strftime('%H:%M %Z')} or on {EVENT_TRIGGER} Event"
         )
 
     def _load_contract(self):
@@ -1984,7 +1983,7 @@ class PVOpt(hass.Hass):
         if self.get_config("axle_allow_pvopt_writes") is not False:
             return False
         now = pd.Timestamp.now(tz="UTC")
-        freq = pd.Timedelta(minutes=self.get_config("optimiser_interval_minutes"))
+        freq = pd.Timedelta(minutes=self.get_config("optimise_frequency_minutes"))
         window_start = self.axle_event["start"] - freq
         window_end = self.axle_event["end"] + freq
         return window_start <= now <= window_end
@@ -2698,6 +2697,22 @@ class PVOpt(hass.Hass):
 
         self.config_state[item] = new
 
+        if "optimise_frequency_minutes" in item:
+            # Ignore the startup replay of the retained /set value (and any other echo) when it
+            # matches the frequency already in use - nothing to reschedule or re-optimise.
+            try:
+                unchanged = float(new) == float(self._current_opt_freq)
+            except (TypeError, ValueError):
+                unchanged = False
+            if unchanged:
+                self.log(f"  optimise_frequency_minutes is already {new} - schedule left unchanged.")
+                return
+
+            self.cancel_timer(self.timer_handle_optimiser)
+            self._setup_schedule()
+
+
+
         ### SVB: Add additional EV items to this list: Car capacity, charger efficiency, charger power, and add an Ev model to pv_system_model routine
         if item in [
             "inverter_efficiency_percent",
@@ -2784,6 +2799,12 @@ class PVOpt(hass.Hass):
 
     @ad.app_lock
     def optimise_time(self, cb_args):
+
+        # Stale timer (superseded by a later _setup_schedule() whose cancel_timer() didn't take
+        # effect) - do nothing.
+        if cb_args.get("token") != self._opt_schedule_token:
+            return
+
         self.log(f"Optimiser triggered by Scheduler ")
         if not APPDAEMON:
             self.log(f"App/AddOn Version: {getattr(self, 'addon_version', 'unknown')}")
@@ -3404,7 +3425,7 @@ class PVOpt(hass.Hass):
                 # if len(self.windows) > 0:
                 if (
                     (time_to_slot_start > 0)
-                    and (time_to_slot_start < self.get_config("optimiser_interval_minutes"))
+                    and (time_to_slot_start < self.get_config("optimise_frequency_minutes"))
                     and (len(self.windows) > 0)
                 ) or (self.get_config("id_battery_soc") < self.get_config("sleep_soc")):
                     # Next slot starts before the next optimiser run. This implies we are not currently in
@@ -3459,7 +3480,7 @@ class PVOpt(hass.Hass):
 
                 elif (
                     (time_to_slot_start <= 0)
-                    and (time_to_slot_start < self.get_config("optimiser_interval_minutes"))
+                    and (time_to_slot_start < self.get_config("optimise_frequency_minutes"))
                     and (len(self.windows) > 0)
                 ):
                     # We are currently in a charge/discharge/hold slot
