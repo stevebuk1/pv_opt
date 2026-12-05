@@ -5371,12 +5371,27 @@ class PVOpt(hass.Hass):
             return state
 
     def riemann_avg(self, x, freq="30min"):
-        dt = x.index.diff().total_seconds().fillna(0)
 
-        integral = (dt * x.shift(1)).fillna(0).cumsum().resample(freq).last()
-        avg = (integral.diff().shift(-1)[:-1] / pd.Timedelta(freq).total_seconds()).fillna(0).round(1)
-        # self.log(avg)
-        return avg
+        """Mean power per interval, integrating a held-previous-value (step) series
+        between exact interval boundaries. Result is labelled with the interval start.
+        Incomplete leading/trailing intervals are dropped."""
+        
+        x = x[~x.index.duplicated(keep="last")].sort_index()
+        if len(x) < 2:
+            return pd.Series(dtype=float)
+
+        step = pd.Timedelta(freq)
+        bounds = pd.date_range(x.index[0].ceil(freq), x.index[-1].floor(freq), freq=freq)
+        if len(bounds) < 2:
+            return pd.Series(dtype=float)
+
+        t = x.index.union(bounds)
+        p = x.reindex(t).ffill()  # previous reading is held at each exact boundary
+        dt = t.to_series().diff().dt.total_seconds().fillna(0)
+        integral = (dt * p.shift(1)).fillna(0).cumsum()  # W.s
+        ib = integral.reindex(bounds)
+
+        return (ib.diff().shift(-1).iloc[:-1] / step.total_seconds()).round(1)
 
     def get_item_from_entity(self, entity_id):
         item = entity_id.split(".")[-1]
