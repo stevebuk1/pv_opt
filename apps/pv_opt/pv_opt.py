@@ -21,7 +21,7 @@ import pandas as pd
 import pvpy as pv
 from numpy import nan
 
-VERSION = "5.1.14-Beta-2"
+VERSION = "5.1.14-Beta-3"
 
 UNITS = {
     "current": "A",
@@ -1830,11 +1830,11 @@ class PVOpt(hass.Hass):
                     self.log("Joining the following new Octoplus Events:")
 
                 for event in available_events:
-                    if event["id"] not in self.saving_events:
+                    if str(event["id"]) not in self.saving_events:
                         # self.saving_events[event["id"]] = event
                         octopoints = int(event.get("octopoints_per_kwh") or 0)
                         self.log(
-                            f"{event['id']:8d}: {pd.Timestamp(event['start']).strftime(DATE_TIME_FORMAT_SHORT)} - {pd.Timestamp(event['end']).strftime(DATE_TIME_FORMAT_SHORT)} at {octopoints/8:5.1f}p/kWh"
+                            f"{str(event['id']):>8}: {pd.Timestamp(event['start']).strftime(DATE_TIME_FORMAT_SHORT)} - {pd.Timestamp(event['end']).strftime(DATE_TIME_FORMAT_SHORT)} at {octopoints/8:5.1f}p/kWh"
                         )
                         if octopoints == 0:
                             self.log(
@@ -1864,17 +1864,17 @@ class PVOpt(hass.Hass):
                     if event_key not in self.free_electricity_events:
                         self.free_electricity_events[event_key] = event
                         self.log(
-                            f"{event['id']:8d}: joined at 0.0p/kWh, applying as a pseudo Free Electricity session"
+                            f"{str(event['id']):>8}: joined at 0.0p/kWh, applying as a pseudo Free Electricity session"
                         )
                 elif event["id"] not in self.saving_events:
-                    self.saving_events[event["id"]] = event
+                    self.saving_events[str(event["id"])] = event
 
         self.log("")
         if len(self.saving_events) > 0:
             self.log("  The following Octopus Saving Events have been joined:")
             for id in self.saving_events:
                 self.log(
-                    f"{id:8d}: {pd.Timestamp(self.saving_events[id]['start']).strftime(DATE_TIME_FORMAT_SHORT)} - {pd.Timestamp(self.saving_events[id]['end']).strftime(DATE_TIME_FORMAT_SHORT)} at {int(self.saving_events[id]['octopoints_per_kwh'])/8:5.1f}p/kWh"
+                    f"{str(id):>8}: {pd.Timestamp(self.saving_events[id]['start']).strftime(DATE_TIME_FORMAT_SHORT)} - {pd.Timestamp(self.saving_events[id]['end']).strftime(DATE_TIME_FORMAT_SHORT)} at {int(self.saving_events[id]['octopoints_per_kwh'])/8:5.1f}p/kWh"
                 )
         else:
             self.log("  No upcoming Octopus Saving Events joined:")
