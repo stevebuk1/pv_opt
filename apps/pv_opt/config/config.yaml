@@ -137,6 +137,17 @@ pv_opt:
   octopus_import_tariff_code: E-1R-GO-VAR-22-10-14-G
   # octopus_export_tariff_code: E-1R-OUTGOING-LITE-FIX-12M-23-09-12-N
 
+
+  # ====================
+  # Economy 7 parameters
+  # ====================
+
+  # Economy 7 only (E-2R tariff codes): start of the 7 hour off-peak period in UTC, as HH:MM.
+  # Octopus does not publish this and it depends on your meter, so check your bill or meter.
+  # Keep the quotes. Defaults to 01:00 if commented out. 
+  eco7_start: "00:30"
+
+
   # ========================================
   # Manual Tariff Parameters
   # ========================================

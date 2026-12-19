@@ -498,6 +498,22 @@ These parameters set the price that PV Opt uses:
 | Octopus API Key            |  `string`  | `octopus_api_key`            |         | Octopus API Key - not required if Octopus Auto is set                                                    |
 | Octopus Import Tariff Code |  fraction  | `octopus_import_tariff_code` |         | Import Tariff Code (eg `E-1R-AGILE-23-12-06-G`)                                                          |
 | Octopus Export Tariff Code |  fraction  | `octopus_export_tariff_code` |         | Export Tariff Code (eg `E-1R-AGILE-OUTGOING-19-05-13-G`)                                                 |
+| Eco7 Start                 | `HH:MM`    | `eco7_start`                 | `"01:00"` | Economy 7 only. The time the 7 hour cheap rate period starts, in UTC. |
+
+
+
+<h4>Economy 7</h4>
+
+Octopus publishes the day and night prices for Economy 7 tariffs but not the hours that the night rate applies, as these depend on your meter. PV Opt therefore assumes a 7 hour night rate starting at 01:00 UTC unless you tell it otherwise. If your cheap rate period is different, for example 00:30 to 07:30, set `eco7_start` in `config.yaml`:
+
+    eco7_start: "00:30"
+
+Notes:
+
+- Keep the quotes. 
+- The time is UTC (GMT). Meters do not adjust for British Summer Time, so leave unchanged when the clocks change.
+- The 7 hour period can start at any time of day, including before midnight (eg `"23:30"` for 23:30 - 06:30).
+
 
 <h4>Manual Tariffs</h4>
 
