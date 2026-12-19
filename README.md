@@ -1,4 +1,4 @@
-# PV Opt: Home Assistant Solar/Battery Optimiser v5.1.14-Beta-2
+# PV Opt: Home Assistant Solar/Battery Optimiser v5.1.14-Beta-3
 
 <h2>*** Announcement *** </h2>
 
