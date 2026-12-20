@@ -110,6 +110,18 @@ class Tariff:
         self.day_ahead = None
         self.agile_predict = None
         self.eco7_start = pd.Timestamp(eco7_start, tz="UTC")
+
+        # Economy 7 off-peak start (UTC). Octopus does not publish this, so it can be set in
+        # config.yaml as eco7_start (HH:MM). Falls back to 01:00 if missing or invalid.
+        if host is not None:
+            eco7_start = host.get_config("eco7_start", eco7_start)
+        try:
+            eco7_time = datetime.strptime(str(eco7_start), "%H:%M")
+            self.eco7_start = pd.Timestamp(f"{eco7_time.hour:02d}:{eco7_time.minute:02d}", tz="UTC")
+        except ValueError:
+            self.log(f"WARNING: eco7_start '{eco7_start}' is not a valid HH:MM time. Using 01:00")
+            self.eco7_start = pd.Timestamp("01:00", tz="UTC")
+
         self.manual = manual
 
         self.host.io_prices = {}
@@ -295,9 +307,13 @@ class Tariff:
                     freq="30min",
                 )
             ).ffill()
-            mask = (df.index.time >= self.eco7_start.time()) & (
-                df.index.time < (self.eco7_start + pd.Timedelta(7, "hours")).time()
-            )
+            eco7_t0 = self.eco7_start.time()
+            eco7_t1 = (self.eco7_start + pd.Timedelta(7, "hours")).time()
+            if eco7_t0 < eco7_t1:
+                mask = (df.index.time >= eco7_t0) & (df.index.time < eco7_t1)
+            else:  # Off-peak window runs past midnight
+                mask = (df.index.time >= eco7_t0) | (df.index.time < eco7_t1)
+            
             df.loc[mask, "unit"] = df.loc[mask, "Night"]
             df = df["unit"].loc[start:end]
 

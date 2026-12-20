@@ -1,4 +1,4 @@
-# PV Opt: Home Assistant Solar/Battery Optimiser v5.1.13
+# PV Opt: Home Assistant Solar/Battery Optimiser v5.1.14
 
 <h2>*** Announcement *** </h2>
 
@@ -455,14 +455,14 @@ These are the main parameters that will control how PV Opt runs:
 | Allow Cyclic             | `on`/`off` | `switch.pvopt_allow_cyclic`               |   On    | Controls whether the app will allow cycles of alternating charge/discharge                                                                                                                                                   |
 | Use Solar                | `on`/`off` | `switch.pvopt_use_solar`                  |   On    | Controls whether the app will use the Solcast solar forecast. If set to Off no solar will be used but battery charging can still be optimised for a time-of use tariff.                                                      |
 | Solcast Confidence Level |  `number`  | `number.pvopt_solcast_confidence_level`   | Solcast | Selects which the Confidence Level for the Solcast forecast. Levels between 10% and 50% are weighted from the Solcast 10% and 50% forecasts. Levels between 50% and 90% are weighted from the Solcast 50% and 10% forecasts. |
-| Optimser Frequency       |  minutes   | `number.pvopt_optimise_frequency_minutes` |   10    | Frequency of Optimiser calculation                                                                                                                                                                                           |
+| Optimser Frequency       |  minutes   | `number.pvopt_optimise_frequency_minutes` |   10    | Frequency of Optimiser calculation.           |
 
 <h3>Consumption Parameters</h3>
 These parameters will define how PV Opt estimates daily consumption:
 
 | Parameter               |   Units    | Entity                                 | Default | Description                                                                                       |
-| :---------------------- | :--------: | :------------------------------------- | :-----: | :------------------------------------------------------------------------------------------------ |
-| Use Consumption History | `on`/`off` | `switch.pvopt_use_consumption_history` |   On    | Toggles whether to use actual <b>consumption history</b> or an estimated <b>daily consumption</b> |
+| :----------------------- | :--------: | :---------------------------------------- | :-----: | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Use Consumption History| `on`/`off` | `switch.pvopt_use_consumption_history` |   On    | Toggles whether to use actual <b>consumption history</b> or an estimated <b>daily consumption</b> |
 | Load History Days | days | `number.pvopt_consumption_history_days` | 7 | Number of days of consumption history to use when predicting future load. HomeAssisant stores 10 days of history by default, longer periods requires additional tools e.g. MariaDB  |
 | Load Margin | % | `number.pvopt_consumption_margin` | 10% | Margin to add to historic load for forecast (safety factor) |
 | Weekday Weighting| fraction | `number.pvopt_day_of_week_weighting` | 0.5 | Defines how much weighting to give to the day of the week when averaging the load. 0.0 will use the simple average of the last `n` days based on `load_history_days` and 1.0 will just used the same day of the week within that window. Values in between will weight the estimate accordingly. If every day is the same use a low number. If your usage varies daily use a high number.
@@ -498,6 +498,22 @@ These parameters set the price that PV Opt uses:
 | Octopus API Key            |  `string`  | `octopus_api_key`            |         | Octopus API Key - not required if Octopus Auto is set                                                    |
 | Octopus Import Tariff Code |  fraction  | `octopus_import_tariff_code` |         | Import Tariff Code (eg `E-1R-AGILE-23-12-06-G`)                                                          |
 | Octopus Export Tariff Code |  fraction  | `octopus_export_tariff_code` |         | Export Tariff Code (eg `E-1R-AGILE-OUTGOING-19-05-13-G`)                                                 |
+| Eco7 Start                 | `HH:MM`    | `eco7_start`                 | `"01:00"` | Economy 7 only. The time the 7 hour cheap rate period starts, in UTC. |
+
+
+
+<h4>Economy 7</h4>
+
+Octopus publishes the day and night prices for Economy 7 tariffs but not the hours that the night rate applies, as these depend on your meter. PV Opt therefore assumes a 7 hour night rate starting at 01:00 UTC unless you tell it otherwise. If your cheap rate period is different, for example 00:30 to 07:30, set `eco7_start` in `config.yaml`:
+
+    eco7_start: "00:30"
+
+Notes:
+
+- Keep the quotes. 
+- The time is UTC (GMT). Meters do not adjust for British Summer Time, so leave unchanged when the clocks change.
+- The 7 hour period can start at any time of day, including before midnight (eg `"23:30"` for 23:30 - 06:30).
+
 
 <h4>Manual Tariffs</h4>
 

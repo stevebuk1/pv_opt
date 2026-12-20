@@ -21,7 +21,7 @@ import pandas as pd
 import pvpy as pv
 from numpy import nan
 
-VERSION = "5.1.13"
+VERSION = "5.1.14"
 
 UNITS = {
     "current": "A",
@@ -58,6 +58,8 @@ DEBUG_CATEGORIES = "STPQCDAWOXFVIELZ"
 
 DATE_TIME_FORMAT_LONG = "%Y-%m-%d %H:%M:%S%z"
 DATE_TIME_FORMAT_SHORT = "%d-%b %H:%M %Z"
+MAX_SENSOR_POWER_KW = 30  # A kWh sensor recovering from a drop faster than this is treated as a dropout
+
 TIME_FORMAT = "%H:%M"
 
 REDACT_REGEX = [
@@ -637,6 +639,8 @@ class PVOpt(hass.Hass):
             self._list_entities()
 
         self.timer_handle_optimiser = None
+        self._opt_schedule_token = 0
+        self._current_opt_freq = None
         self.timer_handle_compare = None
         self.handles = {}
         self.mqtt_handles = {}
@@ -1476,14 +1480,23 @@ class PVOpt(hass.Hass):
             return default
 
     def _setup_schedule(self):
-        start_opt = pd.Timestamp.now().ceil(f"{self.get_config('optimise_frequency_minutes')}min").to_pydatetime()
+        freq = self.get_config("optimise_frequency_minutes")
+
+        # Generation token: cancel_timer() is best-effort (a no-op in the add-on runtime), so a
+        # superseded run_every timer can keep firing. Each timer carries the token it was created
+        # with, and optimise_time() ignores any timer whose token is no longer current.
+        self._opt_schedule_token += 1
+        self._current_opt_freq = freq
+
+        start_opt = pd.Timestamp.now().ceil(f"{freq}min").to_pydatetime()
         self.timer_handle_optimiser = self.run_every(
             self.optimise_time,
             start=start_opt,
-            interval=self.get_config("optimise_frequency_minutes") * 60,
+            interval=freq * 60,
+            token=self._opt_schedule_token,
         )
         self.log(
-            f"Optimiser will run every {self.get_config('optimise_frequency_minutes')} minutes from {start_opt.strftime('%H:%M %Z')} or on {EVENT_TRIGGER} Event"
+            f"Optimiser will run every {freq} minutes from {start_opt.strftime('%H:%M %Z')} or on {EVENT_TRIGGER} Event"
         )
 
     def _load_contract(self):
@@ -1817,11 +1830,11 @@ class PVOpt(hass.Hass):
                     self.log("Joining the following new Octoplus Events:")
 
                 for event in available_events:
-                    if event["id"] not in self.saving_events:
+                    if str(event["id"]) not in self.saving_events:
                         # self.saving_events[event["id"]] = event
                         octopoints = int(event.get("octopoints_per_kwh") or 0)
                         self.log(
-                            f"{event['id']:8d}: {pd.Timestamp(event['start']).strftime(DATE_TIME_FORMAT_SHORT)} - {pd.Timestamp(event['end']).strftime(DATE_TIME_FORMAT_SHORT)} at {octopoints/8:5.1f}p/kWh"
+                            f"{str(event['id']):>8}: {pd.Timestamp(event['start']).strftime(DATE_TIME_FORMAT_SHORT)} - {pd.Timestamp(event['end']).strftime(DATE_TIME_FORMAT_SHORT)} at {octopoints/8:5.1f}p/kWh"
                         )
                         if octopoints == 0:
                             self.log(
@@ -1851,17 +1864,17 @@ class PVOpt(hass.Hass):
                     if event_key not in self.free_electricity_events:
                         self.free_electricity_events[event_key] = event
                         self.log(
-                            f"{event['id']:8d}: joined at 0.0p/kWh, applying as a pseudo Free Electricity session"
+                            f"{str(event['id']):>8}: joined at 0.0p/kWh, applying as a pseudo Free Electricity session"
                         )
                 elif event["id"] not in self.saving_events:
-                    self.saving_events[event["id"]] = event
+                    self.saving_events[str(event["id"])] = event
 
         self.log("")
         if len(self.saving_events) > 0:
             self.log("  The following Octopus Saving Events have been joined:")
             for id in self.saving_events:
                 self.log(
-                    f"{id:8d}: {pd.Timestamp(self.saving_events[id]['start']).strftime(DATE_TIME_FORMAT_SHORT)} - {pd.Timestamp(self.saving_events[id]['end']).strftime(DATE_TIME_FORMAT_SHORT)} at {int(self.saving_events[id]['octopoints_per_kwh'])/8:5.1f}p/kWh"
+                    f"{str(id):>8}: {pd.Timestamp(self.saving_events[id]['start']).strftime(DATE_TIME_FORMAT_SHORT)} - {pd.Timestamp(self.saving_events[id]['end']).strftime(DATE_TIME_FORMAT_SHORT)} at {int(self.saving_events[id]['octopoints_per_kwh'])/8:5.1f}p/kWh"
                 )
         else:
             self.log("  No upcoming Octopus Saving Events joined:")
@@ -1939,6 +1952,13 @@ class PVOpt(hass.Hass):
                         self.free_electricity_events[event_key] = event
 
         self.log("")
+
+        # Drop events that have already finished
+        now = pd.Timestamp.now(tz="UTC")
+        self.free_electricity_events = {
+            k: v for k, v in self.free_electricity_events.items()
+            if pd.Timestamp(v["end"], tz="UTC") > now
+        }
 
         if len(self.free_electricity_events) > 0:
             self.log("  The following upcoming Octopus Free Electricity Events are being applied:")
@@ -2678,8 +2698,20 @@ class PVOpt(hass.Hass):
         self.config_state[item] = new
 
         if "optimise_frequency_minutes" in item:
+            # Ignore the startup replay of the retained /set value (and any other echo) when it
+            # matches the frequency already in use - nothing to reschedule or re-optimise.
+            try:
+                unchanged = float(new) == float(self._current_opt_freq)
+            except (TypeError, ValueError):
+                unchanged = False
+            if unchanged:
+                self.log(f"  optimise_frequency_minutes is already {new} - schedule left unchanged.")
+                return
+
             self.cancel_timer(self.timer_handle_optimiser)
             self._setup_schedule()
+
+
 
         ### SVB: Add additional EV items to this list: Car capacity, charger efficiency, charger power, and add an Ev model to pv_system_model routine
         if item in [
@@ -2767,6 +2799,12 @@ class PVOpt(hass.Hass):
 
     @ad.app_lock
     def optimise_time(self, cb_args):
+
+        # Stale timer (superseded by a later _setup_schedule() whose cancel_timer() didn't take
+        # effect) - do nothing.
+        if cb_args.get("token") != self._opt_schedule_token:
+            return
+
         self.log(f"Optimiser triggered by Scheduler ")
         if not APPDAEMON:
             self.log(f"App/AddOn Version: {getattr(self, 'addon_version', 'unknown')}")
@@ -4352,6 +4390,36 @@ class PVOpt(hass.Hass):
             self.log("")
             return
 
+    def _remove_kwh_dropouts(self, df, entity_id):
+        # A dropout is where a kWh sensor falls, then returns to its previous level faster than is physically possible.
+        # The low readings are removed, otherwise the recovery is counted as consumption.
+        values = df.to_numpy()
+        keep = np.ones(len(values), dtype=bool)
+
+        for i in np.flatnonzero(np.diff(values) < 0) + 1:
+            if not keep[i]:
+                continue
+
+            recovered = np.flatnonzero(values[i + 1 :] >= values[i - 1] - 0.001)
+            if len(recovered) == 0:
+                continue
+
+            j = i + 1 + recovered[0]
+            hours = (df.index[j] - df.index[i]).total_seconds() / 3600
+
+            if values[j] - values[i] > MAX_SENSOR_POWER_KW * hours:
+                keep[i:j] = False
+                self.log(
+                    f"Dropout removed from {entity_id} at {df.index[i].strftime(DATE_TIME_FORMAT_SHORT)}: {values[i - 1]:0.1f} -> {values[i]:0.1f} -> {values[j]:0.1f} kWh",
+                    level="WARNING",
+                )
+
+        return df[keep]
+
+
+
+
+
     def _get_hass_power_from_daily_kwh(self, entity_id, start=None, end=None, days=None, log=False):
         if days is None:
             days = (pd.Timestamp.now(tz="UTC") - start).days + 1
@@ -4373,6 +4441,7 @@ class PVOpt(hass.Hass):
                 self.log(f"\n{df.to_string()}")
 
             df.index = pd.to_datetime(df.index)
+            df = self._remove_kwh_dropouts(df, entity_id)          # reomve any zero dropouts 
             x = df.diff().clip(0).fillna(0).cumsum() + df.iloc[0]  # remove any negative values from series
             x.index = x.index.round("1s")  # round to nearest second
             x = x[~x.index.duplicated()]  # remove any duplicates
@@ -5302,12 +5371,27 @@ class PVOpt(hass.Hass):
             return state
 
     def riemann_avg(self, x, freq="30min"):
-        dt = x.index.diff().total_seconds().fillna(0)
 
-        integral = (dt * x.shift(1)).fillna(0).cumsum().resample(freq).last()
-        avg = (integral.diff().shift(-1)[:-1] / pd.Timedelta(freq).total_seconds()).fillna(0).round(1)
-        # self.log(avg)
-        return avg
+        """Mean power per interval, integrating a held-previous-value (step) series
+        between exact interval boundaries. Result is labelled with the interval start.
+        Incomplete leading/trailing intervals are dropped."""
+        
+        x = x[~x.index.duplicated(keep="last")].sort_index()
+        if len(x) < 2:
+            return pd.Series(dtype=float)
+
+        step = pd.Timedelta(freq)
+        bounds = pd.date_range(x.index[0].ceil(freq), x.index[-1].floor(freq), freq=freq)
+        if len(bounds) < 2:
+            return pd.Series(dtype=float)
+
+        t = x.index.union(bounds)
+        p = x.reindex(t).ffill()  # previous reading is held at each exact boundary
+        dt = t.to_series().diff().dt.total_seconds().fillna(0)
+        integral = (dt * p.shift(1)).fillna(0).cumsum()  # W.s
+        ib = integral.reindex(bounds)
+
+        return (ib.diff().shift(-1).iloc[:-1] / step.total_seconds()).round(1)
 
     def get_item_from_entity(self, entity_id):
         item = entity_id.split(".")[-1]
